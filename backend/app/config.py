@@ -12,6 +12,8 @@ class Settings(BaseSettings):
 
     default_notification_team: str = "Airport Operations Team"
     analysis_agent_enabled: bool = False
+    database_url: str | None = None
+    cors_allowed_origins: str = ""
 
     model_config = SettingsConfigDict(
         env_file=str(Path(__file__).resolve().parents[1] / ".env"),

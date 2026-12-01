@@ -24,7 +24,7 @@ from app.agents.workflow import build_airport_workflow
 from app.config import settings as app_settings
 from app.core.dependencies import get_current_user
 from app.core.permissions import require_roles
-from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate, get_db_connection
 from app.research_agent.config import settings as research_settings
 from app.research_agent.tools import airport_lookup
 from app.tools.weather_data_tool import get_weather_data
@@ -306,7 +306,7 @@ def _persist_report(
 ) -> None:
     connection = get_db_connection()
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "workflow_decisions")
         existing = connection.execute(
             "SELECT workflow_id FROM workflows WHERE workflow_id = ?",
             (report.workflow_id,),

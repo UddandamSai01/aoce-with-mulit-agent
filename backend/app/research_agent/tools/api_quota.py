@@ -6,6 +6,7 @@ import sqlite3
 import time
 import math
 from uuid import uuid4
+from app.database.connection import begin_immediate, get_db_connection, is_postgres_configured
 
 DB_PATH = Path(__file__).resolve().parents[2] / 'data' / 'api_quota.db'
 
@@ -17,12 +18,20 @@ class QuotaDecision:
     remaining: int
     request_id: str | None = None
 
+
+def _row_value(row, key, position):
+    if row is None:
+        return None
+    if hasattr(row, "keys") and key in row.keys():
+        return row[key]
+    return row[position]
+
 class ApiQuota:
     def __init__(self, db_path=DB_PATH):
         self.path = Path(db_path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(self._connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+            begin_immediate(db, "api_quota")
             db.execute('CREATE TABLE IF NOT EXISTS quota (provider TEXT, category TEXT, used INTEGER NOT NULL DEFAULT 0, cooldown_until REAL NOT NULL DEFAULT 0, PRIMARY KEY(provider, category))')
             db.execute('CREATE TABLE IF NOT EXISTS endpoint_usage (provider TEXT, category TEXT, endpoint TEXT, attempts INTEGER NOT NULL DEFAULT 0, credits INTEGER NOT NULL DEFAULT 0, legacy_attempts INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(provider, category, endpoint))')
 
@@ -37,6 +46,8 @@ class ApiQuota:
                 raise sqlite3.DatabaseError('Incomplete endpoint accounting schema')
 
     def _connect(self):
+        if is_postgres_configured():
+            return get_db_connection()
         return sqlite3.connect(self.path, timeout=10)
 
     @staticmethod
@@ -63,7 +74,7 @@ class ApiQuota:
         db = self._connect()
         try:
             with db:
-                db.execute('BEGIN IMMEDIATE')
+                begin_immediate(db, "api_quota")
                 db.execute('INSERT OR IGNORE INTO quota(provider,category,used) VALUES(?,?,?)', (provider,category,initial_used))
                 used, until = db.execute('SELECT used,cooldown_until FROM quota WHERE provider=? AND category=?',(provider,category)).fetchone()
                 if db.execute("SELECT 1 FROM pending_request WHERE provider=? AND category=?", (provider, category)).fetchone():
@@ -93,12 +104,18 @@ class ApiQuota:
         ):
             raise ValueError("Invalid cooldown")
         with closing(self._connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
+            begin_immediate(db, "api_quota")
             row = db.execute("SELECT request_id FROM pending_request WHERE provider=? AND category=?", (provider, category)).fetchone()
-            if row != (request_id,):
+            if row is None or _row_value(row, "request_id", 0) != request_id:
                 raise ValueError("Pending request ID mismatch")
             if cooldown_seconds is not None:
-                db.execute("UPDATE quota SET cooldown_until=max(cooldown_until,?) WHERE provider=? AND category=?", (time.time()+cooldown_seconds, provider, category))
+                cooldown_until = time.time() + cooldown_seconds
+                db.execute(
+                    "UPDATE quota SET cooldown_until="
+                    "CASE WHEN cooldown_until >= ? THEN cooldown_until ELSE ? END "
+                    "WHERE provider=? AND category=?",
+                    (cooldown_until, cooldown_until, provider, category),
+                )
             db.execute("DELETE FROM pending_request WHERE provider=? AND category=? AND request_id=?", (provider, category, request_id))
 
     def pending(self, provider, category):
@@ -116,7 +133,14 @@ class ApiQuota:
         db=self._connect()
         try:
             with db:
-                db.execute('INSERT INTO quota(provider,category,cooldown_until) VALUES(?,?,?) ON CONFLICT(provider,category) DO UPDATE SET cooldown_until=max(cooldown_until,excluded.cooldown_until)',(provider,category,time.time()+seconds))
+                db.execute(
+                    "INSERT INTO quota(provider,category,cooldown_until) "
+                    "VALUES(?,?,?) ON CONFLICT(provider,category) DO UPDATE "
+                    "SET cooldown_until=CASE "
+                    "WHEN cooldown_until >= excluded.cooldown_until "
+                    "THEN cooldown_until ELSE excluded.cooldown_until END",
+                    (provider, category, time.time() + seconds),
+                )
         finally:
             db.close()
 
@@ -125,7 +149,13 @@ class ApiQuota:
         db=self._connect()
         try:
             row=db.execute('SELECT used,cooldown_until FROM quota WHERE provider=? AND category=?',(provider,category)).fetchone()
-            endpoints=dict(db.execute('SELECT endpoint,attempts FROM endpoint_usage WHERE provider=? AND category=?',(provider,category)))
+            endpoints = {
+                _row_value(row, "endpoint", 0): _row_value(row, "attempts", 1)
+                for row in db.execute(
+                    'SELECT endpoint,attempts FROM endpoint_usage WHERE provider=? AND category=?',
+                    (provider, category),
+                ).fetchall()
+            }
             return {'used':row[0] if row else 0,'cooldown_until':row[1] if row else 0,'endpoints':endpoints}
         finally:
             db.close()

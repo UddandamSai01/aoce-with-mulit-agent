@@ -1,6 +1,6 @@
 from datetime import date, datetime, timedelta
 
-from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate, get_db_connection
 
 
 # ============================================================
@@ -299,7 +299,7 @@ def create_staff_shift(
 
     try:
         connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "staff_shifts")
 
         staff = connection.execute(
             """
@@ -330,6 +330,7 @@ def create_staff_shift(
                 end_minute
             )
             VALUES (?, ?, ?, ?)
+            RETURNING id
             """,
             (
                 staff_id,
@@ -339,7 +340,7 @@ def create_staff_shift(
             ),
         )
 
-        shift_id = cursor.lastrowid
+        shift_id = cursor.fetchone()["id"]
         connection.commit()
 
         return get_shift_by_id(shift_id)
@@ -367,7 +368,7 @@ def update_staff_shift(
     connection = get_db_connection()
 
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "staff_shifts")
 
         existing = connection.execute(
             """
@@ -441,7 +442,7 @@ def delete_staff_shift(shift_id: int):
     connection = get_db_connection()
 
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "staff_shifts")
 
         existing = connection.execute(
             """

@@ -9,7 +9,7 @@ from app.agents.decision_agent import (
     evidence_is_stale,
 )
 from app.core.permissions import require_roles
-from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate, get_db_connection
 from app.database.audit import log_audit_event
 
 from app.agents.action_schemas import (
@@ -87,7 +87,7 @@ def _claim_proposal_generation(workflow_id: str, user_id: str):
             """
         )
         connection.commit()
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "action_proposal_leases")
 
         batch = connection.execute(
             """
@@ -459,7 +459,7 @@ def generate_workflow_action_proposals(
     connection = get_db_connection()
 
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "action_proposals")
         for action in generated_result.actions:
 
             validation = validate_action(

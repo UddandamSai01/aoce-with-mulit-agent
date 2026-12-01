@@ -1,6 +1,6 @@
 import sqlite3
 
-from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate, get_db_connection
 from app.database.staff_shift_management import validate_shift
 from app.tools.airport_lookup import lookup_airport
 
@@ -175,7 +175,7 @@ def create_staff_member(
         connection.execute("PRAGMA foreign_keys = ON")
 
         # Prevent concurrent writes from bypassing checks.
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "staff_members")
 
         # ----------------------------------------------------
         # STEP 4: CHECK DUPLICATE STAFF ID
@@ -252,6 +252,7 @@ def create_staff_member(
                 end_minute
             )
             VALUES (?, ?, ?, ?)
+            RETURNING id
             """,
             (
                 staff_id,
@@ -261,7 +262,7 @@ def create_staff_member(
             ),
         )
 
-        shift_id = shift_cursor.lastrowid
+        shift_id = shift_cursor.fetchone()["id"]
 
         # ----------------------------------------------------
         # STEP 7: COMMIT BOTH OPERATIONS
@@ -413,7 +414,7 @@ def delete_staff_member(staff_id: str):
     connection = get_db_connection()
 
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "staff_members")
 
         # ----------------------------------------------------
         # CHECK STAFF EXISTENCE
