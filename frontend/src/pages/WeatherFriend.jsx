@@ -2,45 +2,15 @@ import { useCallback, useEffect, useState } from 'react';
 import api from '../api';
 import './Weather.scoped.css';
 
-// Preserve the existing sample-flight mapping when these airports are monitored.
-const sampleAirportIds = { HYD: 'hyderabad', VGA: 'vijayawada', MAA: 'chennai' };
-
 function mapMonitoredAirport(item) {
   return {
-    id: sampleAirportIds[item.airport_code] || item.airport_code.toLowerCase(),
+    id: item.airport_code.toLowerCase(),
     name: item.airport_name || item.airport_code,
     shortName: item.airport_code,
     latitude: item.latitude,
     longitude: item.longitude,
   };
 }
-
-const initialFlights = [
-  {
-    id: 'AI 502',
-    from: 'Hyderabad',
-    to: 'Delhi',
-    status: 'Delayed',
-    cause: 'Weather monitoring',
-    airportId: 'hyderabad',
-  },
-  {
-    id: '6E 214',
-    from: 'Chennai',
-    to: 'Bengaluru',
-    status: 'Monitoring',
-    cause: 'Rain monitoring',
-    airportId: 'chennai',
-  },
-  {
-    id: 'UK 830',
-    from: 'Mumbai',
-    to: 'Hyderabad',
-    status: 'On Schedule',
-    cause: 'Routine monitoring',
-    airportId: 'hyderabad',
-  },
-];
 
 function getWeatherDescription(code) {
   if (code === 0) return 'Clear Sky';
@@ -97,12 +67,10 @@ function App() {
   const [airports, setAirports] = useState([]);
   const [airportsLoading, setAirportsLoading] = useState(true);
 
-  const flights = initialFlights;
   const [selectedSeverity, setSelectedSeverity] = useState('All');
   const [selectedAlert, setSelectedAlert] = useState(null);
   const [weather, setWeather] = useState([]);
   const [liveWeatherAlerts, setLiveWeatherAlerts] = useState([]);
-  const [riskAssessments, setRiskAssessments] = useState({});
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherError, setWeatherError] = useState('');
   const [lastUpdated, setLastUpdated] = useState(null);
@@ -145,7 +113,6 @@ function App() {
     if (!currentAirports?.length) {
       setWeather([]);
       setLiveWeatherAlerts([]);
-      setRiskAssessments({});
       setLastUpdated(null);
       setWeatherError('');
       return;
@@ -171,8 +138,6 @@ function App() {
       const weatherCards = [];
       const ruleAlerts = [];
       const errors = [];
-      const assessments = {};
-
       const errorMessage = (error) => {
         const detail = error?.response?.data?.detail;
         if (typeof detail === 'string') return detail;
@@ -209,10 +174,6 @@ function App() {
               card
             );
 
-            // Store successful backend assessments,
-            // including LOW risk with zero triggered rules.
-            assessments[airport.shortName] = riskResponse.risk;
-
             if (alert) {
               ruleAlerts.push(alert);
             }
@@ -226,14 +187,12 @@ function App() {
 
       setWeather(weatherCards);
       setLiveWeatherAlerts(ruleAlerts);
-      setRiskAssessments(assessments);
       setLastUpdated(weatherCards.length ? new Date() : null);
       setWeatherError(errors.length ? `Some data unavailable: ${errors.join('; ')}` : '');
     } catch (error) {
       console.error('Weather and risk API error:', error);
       setWeather([]);
       setLiveWeatherAlerts([]);
-      setRiskAssessments({});
       setLastUpdated(null);
       setWeatherError('Unable to retrieve weather and risk data from the backend.');
     } finally {
@@ -346,57 +305,6 @@ function App() {
       ? allAlerts
       : allAlerts.filter((alert) => alert.severity === selectedSeverity);
 
-  function getFlightWeatherImpact(flight) {
-    const airport = airports.find(
-      (item) => item.id === flight.airportId
-    );
-
-    if (!airport) {
-      return {
-        label: 'Airport Unavailable',
-        severity: 'normal',
-      };
-    }
-
-    const risk = riskAssessments[airport.shortName];
-
-    if (!risk) {
-      return {
-        label: `Risk Unavailable · ${airport.shortName}`,
-        severity: 'normal',
-      };
-    }
-
-    switch (risk.risk_level) {
-      case 'HIGH':
-        return {
-          label: 'HIGH Risk (Advisory)',
-          severity: 'high',
-        };
-
-      case 'MEDIUM':
-        return {
-          label: 'MEDIUM Risk (Advisory)',
-          severity: 'medium',
-        };
-
-      case 'LOW':
-        return {
-          label:
-            risk.triggered_rules === 0
-              ? 'LOW Risk · No Rules Triggered'
-              : 'LOW Risk (Advisory)',
-          severity: 'low',
-        };
-
-      default:
-        return {
-          label: 'Risk Unavailable',
-          severity: 'normal',
-        };
-    }
-  }
-
   function openAlertDetails(alert) {
     setSelectedAlert(alert);
   }
@@ -457,11 +365,11 @@ function App() {
 
         <section className="stats-grid">
           <div className="stat-card">
-            <span className="stat-icon blue">✈</span>
+            <span className="stat-icon blue">☁</span>
             <div>
-              <p>Flights Monitored</p>
-              <h3>{flights.length}</h3>
-              <span className="stat-note">Sample flight records</span>
+              <p>Weather Reports Available</p>
+              <h3>{weather.length}</h3>
+              <span className="stat-note">Current airport observations</span>
             </div>
           </div>
 
@@ -486,9 +394,9 @@ function App() {
           <div className="stat-card">
             <span className="stat-icon orange">↻</span>
             <div>
-              <p>Flights Mapped</p>
-              <h3>{flights.length}</h3>
-              <span className="stat-note">Linked to airport weather</span>
+              <p>Active Weather Alerts</p>
+              <h3>{allAlerts.length}</h3>
+              <span className="stat-note">Backend Rule Engine · advisory</span>
             </div>
           </div>
         </section>
@@ -691,78 +599,9 @@ function App() {
           )}
         </section>
 
-        <section className="section">
-          <div className="section-heading">
-            <div>
-              <p className="eyebrow">OPERATIONAL COORDINATION</p>
-              <h2>Flight Operations</h2>
-            </div>
-            <span className="section-meta">Airport weather mapping</span>
-          </div>
-
-          <div className="table-note">
-            Flight routes and statuses below are sample records. Weather impact
-            is based on available backend Rule Engine alerts for each mapped airport;
-            this is not a live airline flight feed. Missing risk assessments do not mean safe conditions.
-          </div>
-
-          <div className="table-container">
-            <table className="flights-table">
-              <thead>
-                <tr>
-                  <th>Flight</th>
-                  <th>Route</th>
-                  <th>Status</th>
-                  <th>Mapped Airport</th>
-                  <th>Weather Impact</th>
-                  <th>Cause</th>
-                </tr>
-              </thead>
-              <tbody>
-                {flights.map((flight) => {
-                  const airport = airports.find(
-                    (item) => item.id === flight.airportId
-                  );
-                  const impact = getFlightWeatherImpact(flight);
-
-                  return (
-                    <tr key={flight.id}>
-                      <td>
-                        <strong>{flight.id}</strong>
-                      </td>
-                      <td>{flight.from} → {flight.to}</td>
-                      <td>
-                        <span
-                          className={`flight-status ${flight.status
-                            .toLowerCase()
-                            .replaceAll(' ', '-')}`}
-                        >
-                          {flight.status}
-                        </span>
-                      </td>
-                      <td>
-                        <strong>{airport?.shortName ?? 'N/A'}</strong>
-                        <span className="airport-cell-name">
-                          {airport?.name ?? 'Unknown airport'}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`impact-badge ${impact.severity}`}>
-                          {impact.label}
-                        </span>
-                      </td>
-                      <td>{flight.cause}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
-
         <footer className="dashboard-footer">
           <p>SkyOps · Airport Operations Coordination Engine</p>
-          <p>Weather: Open-Meteo via FastAPI · Risk: Python Rule Engine (advisory) · Flights: sample</p>
+          <p>Weather: Open-Meteo via FastAPI · Risk: Python Rule Engine (advisory)</p>
         </footer>
       </main>
 
@@ -823,26 +662,6 @@ function App() {
                   <span>Wind Speed</span>
                   <strong>{selectedAlert.windSpeed} km/h</strong>
                 </div>
-              )}
-            </div>
-
-            <div className="affected-flights">
-              <h3>Mapped Sample Flights</h3>
-              {flights.filter(
-                (flight) => flight.airportId === selectedAlert.airportId
-              ).length > 0 ? (
-                flights
-                  .filter(
-                    (flight) => flight.airportId === selectedAlert.airportId
-                  )
-                  .map((flight) => (
-                    <div className="affected-flight-row" key={flight.id}>
-                      <strong>{flight.id}</strong>
-                      <span>{flight.from} → {flight.to}</span>
-                    </div>
-                  ))
-              ) : (
-                <p>No sample flights are mapped to this airport.</p>
               )}
             </div>
 

@@ -2,6 +2,7 @@ import { BrainCircuit } from "lucide-react";
 
 import DecisionManagementQueue from "../components/DecisionManagementQueue";
 import FlightDelayPrediction from "../components/FlightDelayPrediction";
+import AirportPlanningWorkflow from "../components/AirportPlanningWorkflow";
 
 export default function AIDecisions({ userRole }) {
   return (
@@ -13,11 +14,12 @@ export default function AIDecisions({ userRole }) {
         <div>
           <h2 className="text-2xl font-bold">AI Decisions</h2>
           <p className="mt-1 text-sm text-slate-400">
-            AI-powered flight delay prediction and operational decision support.
+            AI-powered flight delay prediction, airport planning, and operational decision support.
           </p>
         </div>
       </header>
 
+      <AirportPlanningWorkflow />
       <FlightDelayPrediction />
       <DecisionManagementQueue userRole={userRole} />
     </div>

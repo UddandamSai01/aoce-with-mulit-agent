@@ -91,6 +91,7 @@ export default function ResourceManagement() {
     return () => window.clearInterval(timer);
   }, []);
 
+
   useEffect(() => {
     saveResourceManagementView(sessionKey, {
       selectedAirport: airport,
@@ -313,30 +314,6 @@ export default function ResourceManagement() {
         ? "partial"
         : "available";
   const staffEvidenceStatus = staffRecords.length === 0 ? "unavailable" : "unverified";
-  const positiveForecasts = forecasts.filter(
-    (forecast) => ["available", "partial"].includes(forecast.demand_status)
-      && (forecast.arrival_count + forecast.departure_count) > 0,
-  );
-  const peakForecast = positiveForecasts.reduce((peak, forecast) => (
-    !peak
-      || forecast.gate_demand > peak.gate_demand
-      || (
-        forecast.gate_demand === peak.gate_demand
-        && forecast.arrival_count + forecast.departure_count
-          > peak.arrival_count + peak.departure_count
-      )
-      ? forecast
-      : peak
-  ), null);
-  const evidenceGroups = unknownConditions.reduce((groups, condition) => {
-    const type = condition.resource_type || "resource";
-    groups[type] = [...(groups[type] || []), condition];
-    return groups;
-  }, {});
-  const runwayEvidenceGaps = evidenceGroups.runway || [];
-  const gateInventoryGap = (evidenceGroups.gate || []).some(
-    (condition) => condition.resource_id === "inventory",
-  );
   const movementDemand = forecasts.reduce(
     (totals, forecast) => ({
       arrivals: totals.arrivals + (forecast.arrival_count || 0),
@@ -759,137 +736,8 @@ export default function ResourceManagement() {
                 </>
               )}
             </div>
-            <div className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-              <h2 className="font-semibold text-white">Demand forecast</h2>
-              {forecasts.length === 0 ? (
-                <p className="mt-3 text-sm text-slate-400">No forecast evidence.</p>
-              ) : (
-                <>
-                  {forecasts[0]?.demand_status === "insufficient_evidence" || forecasts[0]?.demand_status === "unavailable" ? (
-                    <p className="mt-3 text-sm text-amber-300">Demand unavailable: insufficient flight or resource evidence. Zero values are not confirmed demand.</p>
-                  ) : (
-                    <p className="mt-3 text-xs text-slate-400">
-                      {snapshotIsStale || forecasts[0]?.source_freshness?.stale === true || forecasts[0]?.source_freshness?.snapshot_status === "STALE_CACHED"
-                        ? "Retrospective estimate from stale snapshot"
-                        : forecasts[0]?.forecast_scope === "partial"
-                          ? "Estimate for available subset"
-                          : "Available evidence"} ·
-                      UTC · Horizon {forecasts[0]?.horizon_minutes || 240} min · Generated {forecasts[0]?.generated_at ? new Date(forecasts[0].generated_at).toLocaleString() : "unknown"}
-                    </p>
-                  )}
-                  {peakForecast && (
-                    <p className="mt-2 text-sm text-amber-300">
-                      Peak supported period: {peakForecast.bucket_start} · {peakForecast.arrival_count} arrivals, {peakForecast.departure_count} departures, gate demand {peakForecast.gate_demand}.
-                    </p>
-                  )}
-                  <p className="mt-1 text-xs text-slate-500">
-                    Forecast demand is derived from the snapshot; it is not confirmed resource capacity or a shortage.
-                  </p>
-                  {forecasts.map((bucket, index) => (
-                    <div key={index} className="mt-3 flex justify-between rounded-lg border border-slate-800 p-3 text-sm">
-                      <span className="text-slate-400">{bucket.bucket_start?.slice(11, 16) || "unknown"}–{bucket.bucket_end?.slice(11, 16) || "unknown"} UTC</span>
-                      {bucket.demand_status === "insufficient_evidence" || bucket.demand_status === "unavailable" ? (
-                        <span className="text-amber-300">Unavailable</span>
-                      ) : (
-                        <span className="text-slate-200">Arr {bucket.arrival_count} · Dep {bucket.departure_count} · Gate {bucket.gate_demand}</span>
-                      )}
-                    </div>
-                  ))}
-                </>
-              )}
-            </div>
           </section>
 
-          <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-            <h2 className="font-semibold text-white">Evidence summary</h2>
-            <p className="mt-2 text-xs text-slate-400">
-              Reported snapshot facts, derived movement intelligence, and unverified operational information are shown separately. Unknown or missing evidence is not a confirmed shortage.
-            </p>
-            {(conflicts.length > 0 || shortages.length > 0) && (
-              <ul className="mt-3 space-y-2 text-sm text-slate-300">
-                {conflicts.map((conflict) => (
-                  <li key={conflict.conflict_id}>{conflict.description}</li>
-                ))}
-                {shortages.map((shortage, index) => (
-                  <li key={index}>{shortage.resource_type}: {shortage.status}</li>
-                ))}
-              </ul>
-            )}
-            {gateInventoryGap && (
-              <p className="mt-3 text-sm text-amber-300">
-                Physical gate inventory is not established; reported flight assignments are separate evidence and do not establish inventory or availability.
-              </p>
-            )}
-            {unassignedGates.length > 0 && (
-              <p className="mt-2 text-sm text-amber-300">
-                Gate assignments are missing for {unassignedGates.length} assessed flight reports.
-              </p>
-            )}
-            {runwayEvidenceGaps.length > 0 && (
-              <details className="mt-3 text-sm text-slate-300">
-                <summary>
-                  Runway operational status is unverified ({runwayEvidenceGaps.length} evidence items)
-                </summary>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-400">
-                  {runwayEvidenceGaps.map((condition, index) => (
-                    <li key={`runway-gap-${index}`}>
-                      {condition.resource_id && condition.resource_id !== "UNKNOWN"
-                        ? condition.resource_id
-                        : "Runway identifier unavailable"}
-                      : {condition.reason || "Authoritative operational status is unavailable."}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            {Object.entries(evidenceGroups)
-              .filter(([type]) => type !== "runway" && type !== "gate")
-              .map(([type, conditions]) => (
-                <details key={type} className="mt-3 text-sm text-slate-300">
-                  <summary>
-                    {type === "staff"
-                      ? `Staff evidence requires verification (${conditions.length})`
-                      : `${type} evidence requires review (${conditions.length})`}
-                  </summary>
-                  <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-400">
-                    {conditions.map((condition, index) => (
-                      <li key={`${type}-gap-${index}`}>
-                        {condition.resource_id && condition.resource_id !== "UNKNOWN"
-                          ? condition.resource_id
-                          : "Resource identifier unavailable"}
-                        : {condition.reason || "Evidence is unavailable."}
-                        {condition.status === "STALE" ? " (stale evidence)" : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              ))}
-            {(evidenceGroups.gate || []).length > 0 && (
-              <details className="mt-3 text-sm text-slate-300">
-                <summary>Gate evidence details ({evidenceGroups.gate.length})</summary>
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-slate-400">
-                  {evidenceGroups.gate.map((condition, index) => (
-                    <li key={`gate-gap-${index}`}>
-                      {condition.resource_id === "inventory"
-                        ? "Physical gate inventory evidence unavailable"
-                        : condition.resource_id && condition.resource_id !== "UNKNOWN"
-                          ? condition.resource_id
-                          : "Gate evidence identifier unavailable"}
-                      : {condition.reason || "Gate evidence is unavailable."}
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            {(result.missing_information || []).length > 0 && (
-              <details className="mt-4 text-sm text-slate-400">
-                <summary>Missing information ({result.missing_information.length})</summary>
-                <ul className="mt-2 list-disc pl-5">
-                  {result.missing_information.map((item, index) => <li key={index}>{item}</li>)}
-                </ul>
-              </details>
-            )}
-          </section>
         </>
       )}
     </div>

@@ -19,6 +19,7 @@ from app.database.flight_database import initialize_flight_database
 from app.database.gate_database import initialize_gate_assignments_table
 from app.database.runway_database import initialize_runway_database
 from app.database.staff_database import initialize_staff_tables
+from app.agents.resource_capacity import initialize_resource_capacity_tables
 
 # ============================================================
 # API ROUTER IMPORTS
@@ -75,6 +76,7 @@ async def lifespan(app: FastAPI):
     initialize_runway_database()
     initialize_gate_assignments_table()
     initialize_staff_tables()
+    initialize_resource_capacity_tables()
 
     logger.info("Database initialization completed successfully.")
 

@@ -149,7 +149,7 @@ export default function AdvancedOperationalContext({
         <fieldset className="space-y-3">
           <legend className="font-semibold text-slate-200">Gate conflict check</legend>
           <p className="text-xs leading-5 text-amber-200">
-            No authorized gate inventory or assignment-list endpoint is available. Enter an existing gate ID you already know. The check compares recorded overlaps only and does not confirm or reserve gate availability.
+            Use the Planning Workflow's optional capacity request to assess configured gate capacity for a time window. This additional check compares recorded overlaps only and does not confirm or reserve gate availability.
           </p>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-xs text-slate-400">

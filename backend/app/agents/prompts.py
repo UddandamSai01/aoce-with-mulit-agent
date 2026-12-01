@@ -134,6 +134,9 @@ Workflow ID:
 Airport:
 {airport}
 
+Planning objective:
+{planning_objective}
+
 Reported disruption:
 {disruption}
 

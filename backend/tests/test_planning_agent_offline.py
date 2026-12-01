@@ -55,6 +55,28 @@ class PlanningAgentOfflineTests(unittest.TestCase):
             result.planning_objective,
         )
 
+    def test_connection_failure_preserves_submitted_planning_objective(self):
+        connection_error = httpx.ConnectError(
+            "Connection refused",
+            request=httpx.Request("POST", "http://127.0.0.1:9"),
+        )
+        with patch(
+            "app.agents.planning_agent.get_llm",
+            side_effect=connection_error,
+        ):
+            result = run_planning_agent(
+                workflow_id="wf-offline-objective",
+                airport="JFK",
+                disruption="Synthetic reported gate conflict",
+                affected_flights=["AA101"],
+                planning_objective="Coordinate an evidence-led gate response.",
+            )
+
+        self.assertEqual(
+            result.planning_objective,
+            "Coordinate an evidence-led gate response.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

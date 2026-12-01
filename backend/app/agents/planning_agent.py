@@ -127,6 +127,7 @@ def generate_fallback_plan(
     affected_flights: list[str],
     gate_information: dict,
     operational_information: dict,
+    planning_objective: str | None = None,
 ) -> PlanningResult:
     """
     Generate a deterministic planning result when
@@ -328,13 +329,13 @@ def generate_fallback_plan(
 
     if objective_facts:
         number, route, status_value = objective_facts[0]
-        planning_objective = (
+        generated_objective = (
             f"Retrospective review of {number} ({route}), reported status {status_value}, at {airport}."
             if completed_flights
             else f"Review validated evidence for {number} ({route}) at {airport}."
         )
     else:
-        planning_objective = (
+        generated_objective = (
             f"Review validated evidence for the reported disruption at {airport} "
             "with human operational review."
         )
@@ -343,7 +344,11 @@ def generate_fallback_plan(
         workflow_id=workflow_id,
         airport=airport,
 
-        planning_objective=planning_objective,
+        planning_objective=(
+            planning_objective.strip()
+            if isinstance(planning_objective, str) and planning_objective.strip()
+            else generated_objective
+        ),
         research_requirements=[
             "Review the affected flight's saved provider record and retrieval timestamp."
         ],
@@ -371,6 +376,7 @@ def run_planning_agent(
     affected_flights: list[str],
     gate_information: dict | None = None,
     operational_information: dict | None = None,
+    planning_objective: str | None = None,
 ) -> PlanningResult:
 
     # ---------------------------------
@@ -448,6 +454,9 @@ def run_planning_agent(
             {
                 "workflow_id": workflow_id,
                 "airport": airport,
+                "planning_objective": planning_objective or (
+                    "Coordinate a response to the reported airport disruption."
+                ),
                 "disruption": disruption,
                 "affected_flights": ", ".join(
                     affected_flights
@@ -506,4 +515,5 @@ def run_planning_agent(
             affected_flights=affected_flights,
             gate_information=gate_data,
             operational_information=operational_data,
+            planning_objective=planning_objective,
         )

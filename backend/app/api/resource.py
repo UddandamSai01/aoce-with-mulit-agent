@@ -1,10 +1,18 @@
 import hashlib
 import json
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, Field
 
 from app.core.dependencies import get_current_user
+from app.core.permissions import require_roles
+from app.agents.resource_capacity import (
+    ResourceInventoryUpsert,
+    ResourceRequest,
+    evaluate_resource_requests,
+    list_resource_inventory,
+    upsert_resource_inventory,
+)
 from app.agents.resource_agent import run_resource_agent
 from app.agents.analysis_schemas import AnalysisResourceContext
 from app.database.cirium_snapshots import load_cirium_snapshot
@@ -41,6 +49,7 @@ class ResourceAssessmentRequest(BaseModel):
     workflow_id: str | None = None
     flight_numbers: list[str] = Field(default_factory=list, max_length=500)
     runway_code: str | None = None
+    resource_requests: list[ResourceRequest] = Field(default_factory=list, max_length=100)
     horizon_minutes: int = Field(default=240, ge=30, le=1440)
     bucket_minutes: int = Field(default=60)
 
@@ -182,4 +191,30 @@ def assess_resources(
     payload["snapshot_fingerprint"] = (
         _snapshot_fingerprint(airport, snapshot) if snapshot is not None else None
     )
+    payload["capacity_assessments"] = evaluate_resource_requests(
+        airport,
+        request.resource_requests,
+    )
     return payload
+
+
+@router.get("/inventory")
+def get_resource_inventory(
+    airport_code: str = Query(min_length=3, max_length=4),
+    current_user: dict = Depends(get_current_user),
+):
+    airport = airport_code.strip().upper()
+    if not airport.isascii() or not airport.isalpha():
+        raise HTTPException(status_code=422, detail="Airport code must contain only letters.")
+    return {
+        "airport_code": airport,
+        "resources": list_resource_inventory(airport),
+    }
+
+
+@router.put("/inventory")
+def configure_resource_inventory(
+    request: ResourceInventoryUpsert,
+    current_user: dict = Depends(require_roles("admin")),
+):
+    return upsert_resource_inventory(request, current_user["user_id"])

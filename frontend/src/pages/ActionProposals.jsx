@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import {
@@ -19,6 +19,7 @@ import {
   generateActionProposals,
   reviewActionProposal,
 } from "../services/actionProposalApi";
+import api from "../api";
 
 
 // ============================================================
@@ -33,6 +34,7 @@ function StatusBadge({ value }) {
     rejected: "bg-red-500/10 text-red-300 border-red-500/30",
     failed: "bg-red-500/10 text-red-300 border-red-500/30",
     not_started: "bg-slate-700 text-slate-300 border-slate-600",
+    advisory_only: "bg-sky-500/10 text-sky-300 border-sky-500/30",
   };
 
   const normalized = String(value || "unknown").toLowerCase();
@@ -118,6 +120,7 @@ export default function ActionProposals({ userRole }) {
   const [success, setSuccess] = useState("");
 
   const [reviewComments, setReviewComments] = useState({});
+  const [selectedFlights, setSelectedFlights] = useState([]);
 
 
   // ==========================================================
@@ -137,7 +140,11 @@ export default function ActionProposals({ userRole }) {
     ? proposals.filter(
         (proposal) =>
           proposal.workflow_id === workflowIdFromUrl
-      )
+      ).filter((proposal) => {
+        if (selectedFlights.length === 0) return true;
+        const target = String(proposal.target_flight || "").trim().toUpperCase();
+        return !target || selectedFlights.includes(target);
+      })
     : proposals;
 
 
@@ -145,16 +152,34 @@ export default function ActionProposals({ userRole }) {
   // LOAD PROPOSALS
   // ==========================================================
 
-  async function loadProposals() {
+  const loadProposals = useCallback(async (requestedWorkflowId = workflowIdFromUrl) => {
     setLoading(true);
     setError("");
 
     try {
-      const data = await getActionProposals();
+      const data = await getActionProposals(requestedWorkflowId);
 
       setProposals(
         Array.isArray(data) ? data : []
       );
+      if (requestedWorkflowId) {
+        try {
+          const { data: workflow } = await api.get(
+            `/workflows/${encodeURIComponent(requestedWorkflowId)}`,
+          );
+          setSelectedFlights(
+            Array.isArray(workflow?.input_data?.affected_flights)
+              ? workflow.input_data.affected_flights
+                  .map((flight) => String(flight).trim().toUpperCase())
+                  .filter(Boolean)
+              : [],
+          );
+        } catch {
+          setSelectedFlights([]);
+        }
+      } else {
+        setSelectedFlights([]);
+      }
     } catch (err) {
       console.error("Failed to load action proposals:", err);
 
@@ -165,12 +190,12 @@ export default function ActionProposals({ userRole }) {
     } finally {
       setLoading(false);
     }
-  }
+  }, [workflowIdFromUrl]);
 
 
   useEffect(() => {
-    loadProposals();
-  }, []);
+    void loadProposals();
+  }, [loadProposals]);
 
 
   // ==========================================================
@@ -198,7 +223,11 @@ export default function ActionProposals({ userRole }) {
       );
 
       setSuccess(
-        `${result.generated_count} action proposal(s) generated successfully.`
+        result.reused_existing
+          ? `${result.generated_count} existing action proposal(s) retrieved for this workflow.`
+          : result.generated_count === 0
+            ? "No evidence-supported action proposals were required."
+            : `${result.generated_count} action proposal(s) generated successfully.`
       );
 
       // Navigate/filter using the generated workflow ID.
@@ -206,9 +235,7 @@ export default function ActionProposals({ userRole }) {
         workflow_id: requestedWorkflowId,
       });
 
-      setWorkflowId("");
-
-      await loadProposals();
+      await loadProposals(requestedWorkflowId);
     } catch (err) {
       console.error("Proposal generation failed:", err);
 
@@ -640,7 +667,12 @@ export default function ActionProposals({ userRole }) {
 
                         <div className="mt-2">
                           <StatusBadge
-                            value={proposal.execution_status}
+                            value={
+                              proposal.action_type === "recommend_flight_review" &&
+                              proposal.execution_status === "not_started"
+                                ? "advisory_only"
+                                : proposal.execution_status
+                            }
                           />
                         </div>
                       </div>

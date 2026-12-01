@@ -1,6 +1,6 @@
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
@@ -13,6 +13,7 @@ from app.database.connection import get_db_connection
 from app.database.audit import log_audit_event
 
 from app.agents.action_schemas import (
+    ActionProposal,
     ActionProposalCreate,
     ActionProposalResponse,
     ActionReviewRequest,
@@ -20,12 +21,15 @@ from app.agents.action_schemas import (
 
 from app.agents.safety_validator import validate_action
 from app.agents.action_generator import generate_action_proposals
+from app.agents.resource_capacity import ResourceRequest, evaluate_resource_requests
 
 
 router = APIRouter(
     prefix="/actions",
     tags=["AI Action Approval"],
 )
+
+_PROPOSAL_GENERATION_LEASE = timedelta(minutes=10)
 
 
 def _stored_json(value):
@@ -37,6 +41,173 @@ def _stored_json(value):
         return json.loads(value)
     except json.JSONDecodeError:
         return None
+
+
+def _workflow_capacity_assessments(input_data: dict) -> list[dict] | None:
+    requests_data = input_data.get("resource_requests")
+    if not isinstance(requests_data, list) or not requests_data:
+        return None
+    requests = [ResourceRequest.model_validate(item) for item in requests_data]
+    return evaluate_resource_requests(str(input_data.get("airport") or ""), requests)
+
+
+def _proposal_response_rows(rows):
+    return [
+        {
+            "action_id": row["action_id"],
+            "workflow_id": row["workflow_id"],
+            "airport": row["airport"],
+            "action_type": row["action_type"],
+            "description": row["description"],
+            "target_flight": row["target_flight"],
+            "validation_status": row["validation_status"],
+            "validation_errors": [],
+            "approval_status": row["approval_status"],
+            "execution_status": row["execution_status"],
+        }
+        for row in rows
+    ]
+
+
+def _claim_proposal_generation(workflow_id: str, user_id: str):
+    connection = get_db_connection()
+    try:
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS action_proposal_generations (
+                workflow_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL CHECK (
+                    status IN ('in_progress', 'completed', 'failed')
+                ),
+                requested_by TEXT NOT NULL,
+                lease_expires_at TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+        connection.commit()
+        connection.execute("BEGIN IMMEDIATE")
+
+        batch = connection.execute(
+            """
+            SELECT status, lease_expires_at
+            FROM action_proposal_generations
+            WHERE workflow_id = ?
+            """,
+            (workflow_id,),
+        ).fetchone()
+        if batch and batch["status"] == "completed":
+            rows = connection.execute(
+                """
+                SELECT action_id, workflow_id, airport, action_type,
+                       description, target_flight, validation_status,
+                       approval_status, execution_status
+                FROM action_proposals
+                WHERE workflow_id = ?
+                ORDER BY created_at, action_id
+                """,
+                (workflow_id,),
+            ).fetchall()
+            connection.commit()
+            return _proposal_response_rows(rows), False
+
+        if batch and batch["status"] == "in_progress":
+            expiry = batch["lease_expires_at"]
+            try:
+                lease_expired = (
+                    not expiry
+                    or datetime.fromisoformat(expiry) <= datetime.now(timezone.utc)
+                )
+            except (TypeError, ValueError):
+                lease_expired = True
+            if not lease_expired:
+                connection.rollback()
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Proposal generation is already in progress for this workflow.",
+                )
+
+        if batch is None:
+            existing = connection.execute(
+                """
+                SELECT action_id, workflow_id, airport, action_type,
+                       description, target_flight, validation_status,
+                       approval_status, execution_status
+                FROM action_proposals
+                WHERE workflow_id = ?
+                ORDER BY created_at, action_id
+                """,
+                (workflow_id,),
+            ).fetchall()
+            if existing:
+                connection.execute(
+                    """
+                    INSERT INTO action_proposal_generations (
+                        workflow_id, status, requested_by, lease_expires_at
+                    ) VALUES (?, 'completed', ?, NULL)
+                    """,
+                    (workflow_id, user_id),
+                )
+                connection.commit()
+                return _proposal_response_rows(existing), False
+
+        lease_expires_at = (
+            datetime.now(timezone.utc) + _PROPOSAL_GENERATION_LEASE
+        ).isoformat()
+        if batch:
+            connection.execute(
+                """
+                UPDATE action_proposal_generations
+                SET status = 'in_progress',
+                    requested_by = ?,
+                    lease_expires_at = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE workflow_id = ?
+                """,
+                (user_id, lease_expires_at, workflow_id),
+            )
+        else:
+            connection.execute(
+                """
+                INSERT INTO action_proposal_generations (
+                    workflow_id, status, requested_by, lease_expires_at
+                ) VALUES (?, 'in_progress', ?, ?)
+                """,
+                (workflow_id, user_id, lease_expires_at),
+            )
+        connection.commit()
+        return None, True
+    except HTTPException:
+        raise
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
+def _mark_proposal_generation_failed(workflow_id: str, user_id: str) -> None:
+    connection = get_db_connection()
+    try:
+        connection.execute(
+            """
+            UPDATE action_proposal_generations
+            SET status = 'failed',
+                lease_expires_at = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE workflow_id = ?
+              AND requested_by = ?
+              AND status = 'in_progress'
+            """,
+            (workflow_id, user_id),
+        )
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def _contains_stale_source(value, now, config) -> bool:
@@ -147,11 +318,16 @@ def generate_workflow_action_proposals(
             SELECT
                 workflow_id,
                 requested_by,
+                status,
                 input_data,
                 planning_result,
                 research_result,
                 rule_results,
-                gate_result
+                gate_result,
+                analysis_result,
+                resource_result,
+                decision_context,
+                decision_recommendations
             FROM workflows
             WHERE workflow_id = ?
               AND (requested_by = ? OR ? = 'admin')
@@ -170,6 +346,12 @@ def generate_workflow_action_proposals(
         raise HTTPException(
             status_code=404,
             detail="Workflow not found or access denied.",
+        )
+
+    if str(row["status"] or "").lower() in {"pending", "failed"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Action proposals require a successfully persisted workflow result.",
         )
 
     # Step 2: Retrieve stored workflow information
@@ -197,12 +379,33 @@ def generate_workflow_action_proposals(
         if row["gate_result"]
         else None
     )
+    analysis_result = _stored_json(row["analysis_result"])
+    resource_result = _stored_json(row["resource_result"])
+    decision_context = _stored_json(row["decision_context"])
+    decision_recommendations = _stored_json(row["decision_recommendations"]) or []
+    current_capacity_assessments = _workflow_capacity_assessments(input_data)
+    if current_capacity_assessments is not None:
+        resource_result = dict(resource_result or {})
+        resource_result["capacity_assessments"] = current_capacity_assessments
 
     if not planning_result:
         raise HTTPException(
             status_code=409,
             detail="Workflow does not contain a valid planning result.",
         )
+
+    cached_actions, claimed = _claim_proposal_generation(
+        workflow_id,
+        current_user["user_id"],
+    )
+    if not claimed:
+        return {
+            "workflow_id": workflow_id,
+            "airport": input_data["airport"].strip().upper(),
+            "generated_count": len(cached_actions),
+            "actions": cached_actions,
+            "reused_existing": True,
+        }
 
     airport = input_data["airport"].strip().upper()
 
@@ -220,9 +423,24 @@ def generate_workflow_action_proposals(
             research_result=research_result,
             rule_results=rule_results,
             gate_information=gate_result or {},
+            analysis_result=analysis_result,
+            resource_result=resource_result,
+            decision_context=decision_context,
+            decision_recommendations=decision_recommendations,
         )
 
     except Exception as exc:
+        try:
+            _mark_proposal_generation_failed(
+                workflow_id,
+                current_user["user_id"],
+            )
+        except Exception:
+            from app.logger import logger
+            logger.exception(
+                "Could not release proposal-generation claim for workflow %s",
+                workflow_id,
+            )
         from app.logger import logger
 
         logger.exception(
@@ -241,9 +459,13 @@ def generate_workflow_action_proposals(
     connection = get_db_connection()
 
     try:
+        connection.execute("BEGIN IMMEDIATE")
         for action in generated_result.actions:
 
-            validation = validate_action(action)
+            validation = validate_action(
+                action,
+                current_capacity_assessments,
+            )
 
             errors = list(validation.errors)
 
@@ -308,10 +530,33 @@ def generate_workflow_action_proposals(
                 "execution_status": "not_started",
             })
 
+        connection.execute(
+            """
+            UPDATE action_proposal_generations
+            SET status = 'completed',
+                lease_expires_at = NULL,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE workflow_id = ?
+              AND requested_by = ?
+              AND status = 'in_progress'
+            """,
+            (workflow_id, current_user["user_id"]),
+        )
         connection.commit()
 
     except Exception:
         connection.rollback()
+        try:
+            _mark_proposal_generation_failed(
+                workflow_id,
+                current_user["user_id"],
+            )
+        except Exception:
+            from app.logger import logger
+            logger.exception(
+                "Could not release proposal-generation claim for workflow %s",
+                workflow_id,
+            )
         raise
 
     finally:
@@ -342,6 +587,7 @@ def generate_workflow_action_proposals(
         "airport": airport,
         "generated_count": len(created_actions),
         "actions": created_actions,
+        "reused_existing": False,
     }
 
 @router.post(
@@ -382,7 +628,10 @@ def create_action_proposals(
                 raise HTTPException(status_code=422, detail="Target flight does not belong to this workflow.")
         for action in request.actions:
 
-            validation = validate_action(action)
+            validation = validate_action(
+                action,
+                _workflow_capacity_assessments(input_data),
+            )
 
             action_id = str(uuid.uuid4())
 
@@ -482,20 +731,26 @@ def create_action_proposals(
 
 @router.get("/proposals")
 def get_action_proposals(
+    workflow_id: str | None = None,
     current_user: dict = Depends(require_roles("admin", "operator")),
 ):
     connection = get_db_connection()
 
     try:
-        rows = connection.execute(
-            """
+        query = """
             SELECT a.*, w.workflow_type
             FROM action_proposals AS a
             JOIN workflows AS w ON w.workflow_id = a.workflow_id
-            WHERE w.requested_by = ? OR ? = 'admin'
-            ORDER BY a.created_at DESC
-            """,
-            (current_user["user_id"], current_user["role"]),
+            WHERE (w.requested_by = ? OR ? = 'admin')
+        """
+        parameters = [current_user["user_id"], current_user["role"]]
+        if workflow_id and workflow_id.strip():
+            query += " AND a.workflow_id = ?"
+            parameters.append(workflow_id.strip())
+        query += " ORDER BY a.created_at DESC"
+        rows = connection.execute(
+            query,
+            parameters,
         ).fetchall()
 
         return [dict(row) for row in rows]
@@ -516,8 +771,9 @@ def review_action_proposal(
         row = connection.execute(
             """
             SELECT a.action_id, a.workflow_id, a.airport, a.action_type, a.description,
-                   a.target_flight, a.validation_status, a.approval_status, a.version,
-                   a.execution_status, w.workflow_type, w.planning_result, w.research_result
+                   a.target_flight, a.payload, a.validation_status, a.approval_status, a.version,
+                   a.execution_status, w.workflow_type, w.planning_result, w.research_result,
+                   w.input_data
             FROM action_proposals AS a
             JOIN workflows AS w ON w.workflow_id = a.workflow_id
             WHERE action_id = ?
@@ -562,6 +818,27 @@ def review_action_proposal(
                     "Revalidate the evidence before approval."
                 ),
             )
+
+        if review.decision == "approved":
+            capacity_assessments = _workflow_capacity_assessments(
+                _stored_json(row["input_data"]) or {}
+            )
+            if capacity_assessments is not None:
+                action = ActionProposal.model_validate({
+                    "action_type": row["action_type"],
+                    "description": row["description"],
+                    "target_flight": row["target_flight"],
+                    "payload": _stored_json(row["payload"]) or {},
+                })
+                validation = validate_action(action, capacity_assessments)
+                if not validation.is_valid:
+                    raise HTTPException(
+                        status_code=409,
+                        detail=(
+                            "Resource feasibility is no longer sufficient for approval: "
+                            + " ".join(validation.errors)
+                        ),
+                    )
 
         expected_version = row["version"]
         cursor = connection.execute(

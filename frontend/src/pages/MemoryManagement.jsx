@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import api from "../api";
 import { getRealWorldEligibilityLabel } from "../utils/decisionEvidence";
 
-const MEMORY_TYPES = ["incident", "decision", "action", "outcome", "lesson"];
+const MEMORY_TYPES = ["incident", "decision", "action"];
 const STATUS_TYPES = ["pending", "verified", "rejected"];
 
 export default function MemoryManagement({ userRole }) {
@@ -23,18 +23,6 @@ export default function MemoryManagement({ userRole }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [workflowContext, setWorkflowContext] = useState(null);
-  const [createKind, setCreateKind] = useState("");
-  const [createPayload, setCreatePayload] = useState({
-    workflow_id: "",
-    airport: "",
-    proposal_id: "",
-    incident_id: "",
-    related_memory_ids: "",
-    outcome_status: "resolved",
-    summary: "",
-    evidence: "",
-  });
-
   async function load() {
     setLoading(true);
     setError("");
@@ -100,69 +88,6 @@ export default function MemoryManagement({ userRole }) {
     } catch (err) {
       setWorkflowContext(null);
       setError(err.response?.data?.detail || "Short-term context not found.");
-    }
-  }
-
-  async function createRecord() {
-    if (
-      !createPayload.workflow_id.trim() ||
-      !createPayload.airport.trim() ||
-      !createPayload.summary.trim() ||
-      !createPayload.evidence.trim()
-    ) {
-      setError("Workflow, airport, summary, and evidence are required.");
-      return;
-    }
-
-    let evidence;
-    try {
-      evidence = JSON.parse(createPayload.evidence);
-      if (!evidence || typeof evidence !== "object" || Array.isArray(evidence)) {
-        throw new Error("Evidence must be a JSON object.");
-      }
-    } catch (err) {
-      setError(err.message || "Evidence must be valid JSON.");
-      return;
-    }
-
-    try {
-      if (createKind === "outcome") {
-        await api.post("/memories/outcomes", {
-          workflow_id: createPayload.workflow_id.trim(),
-          airport: createPayload.airport.trim().toUpperCase(),
-          outcome_status: createPayload.outcome_status,
-          summary: createPayload.summary.trim(),
-          evidence,
-          proposal_id: createPayload.proposal_id.trim() || null,
-          incident_id: createPayload.incident_id.trim() || null,
-        });
-      } else {
-        const relatedMemoryIds = createPayload.related_memory_ids
-          .split(",")
-          .map((value) => value.trim())
-          .filter(Boolean);
-        await api.post("/memories/lessons", {
-          workflow_id: createPayload.workflow_id.trim(),
-          airport: createPayload.airport.trim().toUpperCase(),
-          summary: createPayload.summary.trim(),
-          evidence,
-          related_memory_ids: relatedMemoryIds,
-        });
-      }
-      setCreateKind("");
-      setCreatePayload({
-        workflow_id: "",
-        airport: "",
-        proposal_id: "",
-        incident_id: "",
-        related_memory_ids: "",
-        outcome_status: "resolved",
-        summary: "",
-        evidence: "",
-      });
-      await load();
-    } catch (err) {
-      setError(err.response?.data?.detail || "Unable to create memory record.");
     }
   }
 
@@ -259,24 +184,6 @@ export default function MemoryManagement({ userRole }) {
         >
           Load Short-term Context
         </button>
-        {(userRole === "admin" || userRole === "operator") && (
-          <>
-            <button
-              type="button"
-              onClick={() => setCreateKind("outcome")}
-              className="rounded border border-slate-700 px-4 py-2 text-sm"
-            >
-              Record Outcome
-            </button>
-            <button
-              type="button"
-              onClick={() => setCreateKind("lesson")}
-              className="rounded border border-slate-700 px-4 py-2 text-sm"
-            >
-              Create Lesson Candidate
-            </button>
-          </>
-        )}
       </div>
 
       {workflowContext && (
@@ -288,82 +195,6 @@ export default function MemoryManagement({ userRole }) {
           <pre className="mt-3 max-h-64 overflow-auto rounded bg-slate-950 p-3 text-xs text-slate-300">
             {JSON.stringify(workflowContext, null, 2)}
           </pre>
-        </div>
-      )}
-
-      {createKind && (
-        <div className="rounded-xl border border-slate-700 bg-slate-900 p-5">
-          <h2 className="font-semibold">
-            {createKind === "outcome" ? "Record Confirmed Outcome" : "Create Lesson Candidate"}
-          </h2>
-          <div className="mt-4 grid gap-3 md:grid-cols-2">
-            <input
-              className="rounded border border-slate-700 bg-slate-950 px-3 py-2"
-              placeholder="Workflow ID"
-              value={createPayload.workflow_id}
-              onChange={(event) => setCreatePayload((current) => ({ ...current, workflow_id: event.target.value }))}
-            />
-            <input
-              className="rounded border border-slate-700 bg-slate-950 px-3 py-2"
-              placeholder="Airport IATA/ICAO"
-              value={createPayload.airport}
-              onChange={(event) => setCreatePayload((current) => ({ ...current, airport: event.target.value }))}
-            />
-            {createKind === "lesson" && (
-              <input
-                className="rounded border border-slate-700 bg-slate-950 px-3 py-2 md:col-span-2"
-                placeholder="Related memory IDs, comma-separated"
-                value={createPayload.related_memory_ids}
-                onChange={(event) => setCreatePayload((current) => ({ ...current, related_memory_ids: event.target.value }))}
-              />
-            )}
-            {createKind === "outcome" && (
-              <>
-                <input
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2"
-                  placeholder="Proposal or incident ID (optional)"
-                  value={createPayload.proposal_id}
-                  onChange={(event) => setCreatePayload((current) => ({ ...current, proposal_id: event.target.value }))}
-                />
-                <input
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2"
-                  placeholder="Incident memory ID (optional)"
-                  value={createPayload.incident_id}
-                  onChange={(event) => setCreatePayload((current) => ({ ...current, incident_id: event.target.value }))}
-                />
-                <select
-                  className="rounded border border-slate-700 bg-slate-950 px-3 py-2"
-                  value={createPayload.outcome_status}
-                  onChange={(event) => setCreatePayload((current) => ({ ...current, outcome_status: event.target.value }))}
-                >
-                  {["resolved", "continued", "not_implemented", "unknown", "partially_resolved"].map((status) => (
-                    <option key={status} value={status}>{status}</option>
-                  ))}
-                </select>
-              </>
-            )}
-            <input
-              className="rounded border border-slate-700 bg-slate-950 px-3 py-2 md:col-span-2"
-              placeholder="Operational summary"
-              value={createPayload.summary}
-              onChange={(event) => setCreatePayload((current) => ({ ...current, summary: event.target.value }))}
-            />
-            <textarea
-              className="rounded border border-slate-700 bg-slate-950 px-3 py-2 md:col-span-2"
-              rows={3}
-              placeholder='Evidence JSON, for example {"source":"authorized_observation","reference":"BLR-2026-001"}'
-              value={createPayload.evidence}
-              onChange={(event) => setCreatePayload((current) => ({ ...current, evidence: event.target.value }))}
-            />
-          </div>
-          <div className="mt-4 flex gap-2">
-            <button type="button" onClick={createRecord} className="rounded bg-cyan-500 px-4 py-2 font-semibold text-slate-950">
-              Create
-            </button>
-            <button type="button" onClick={() => setCreateKind("")} className="rounded border border-slate-700 px-4 py-2">
-              Cancel
-            </button>
-          </div>
         </div>
       )}
 

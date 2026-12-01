@@ -49,7 +49,7 @@ class ActionProposalBatch(BaseModel):
 def collect_evidence_gaps(evidence: dict) -> list[str]:
     """
     Identify missing or unavailable operational information
-    from Research Agent, Planning Agent and Rule Engine results.
+    across the persisted workflow evidence.
     """
 
     gap_keywords = (
@@ -86,7 +86,7 @@ def collect_evidence_gaps(evidence: dict) -> list[str]:
     return gaps[:8]
 
 
-def validate_generated_actions(actions):
+def validate_generated_actions(actions, resource_result=None):
     """
     Validate every generated action using the existing Safety Validator.
     """
@@ -95,7 +95,12 @@ def validate_generated_actions(actions):
 
     for index, action in enumerate(actions):
 
-        validation = validate_action(action)
+        capacity_assessments = None
+        if isinstance(resource_result, dict) and isinstance(
+            resource_result.get("capacity_assessments"), list
+        ):
+            capacity_assessments = resource_result["capacity_assessments"]
+        validation = validate_action(action, capacity_assessments)
 
         validation_results.append({
             "action_index": index,
@@ -108,6 +113,43 @@ def validate_generated_actions(actions):
     return validation_results
 
 
+def _has_actionable_evidence(
+    planning_result: dict,
+    rule_results: list | None,
+    analysis_result: dict | None,
+    resource_result: dict | None,
+    decision_recommendations: list | None,
+) -> bool:
+    if decision_recommendations or planning_result.get("triggered_findings"):
+        return True
+
+    for row in rule_results or []:
+        if not isinstance(row, dict):
+            continue
+        if any(
+            isinstance(rule, dict)
+            and rule.get("evaluation_status") == "EVALUATED"
+            and rule.get("triggered") is True
+            and str(rule.get("severity") or "").lower() in {"medium", "high"}
+            for rule in (row.get("results") or [])
+        ):
+            return True
+
+    if any(
+        isinstance(conflict, dict)
+        and str(conflict.get("status") or "").upper() == "CONFIRMED"
+        for conflict in (resource_result or {}).get("conflicts") or []
+    ):
+        return True
+
+    return any(
+        isinstance(assessment, dict)
+        and assessment.get("status") in {"ok", "success"}
+        and assessment.get("risk_level") in {"Medium", "High"}
+        for assessment in (analysis_result or {}).get("assessments") or []
+    )
+
+
 def generate_action_proposals(
     workflow_id: str,
     airport: str,
@@ -115,6 +157,10 @@ def generate_action_proposals(
     research_result: dict | None = None,
     rule_results: list | None = None,
     gate_information: dict | None = None,
+    analysis_result: dict | None = None,
+    resource_result: dict | None = None,
+    decision_context: dict | None = None,
+    decision_recommendations: list | None = None,
 ) -> ActionProposalBatch:
 
     if not workflow_id.strip():
@@ -137,6 +183,10 @@ def generate_action_proposals(
         "research_result": research_result or {},
         "rule_results": rule_results or [],
         "gate_information": gate_information or {},
+        "analysis_result": analysis_result or {},
+        "resource_result": resource_result or {},
+        "decision_context": decision_context or {},
+        "decision_recommendations": decision_recommendations or [],
         "notification_configuration": {
             "default_team": settings.default_notification_team,
         },
@@ -147,26 +197,65 @@ def generate_action_proposals(
         operational_evidence
     )
 
+    if not _has_actionable_evidence(
+        planning_result,
+        rule_results,
+        analysis_result,
+        resource_result,
+        decision_recommendations,
+    ):
+        return ActionProposalBatch()
+
     # Never send live or unclassified stored evidence to an external LLM.
     if (research_settings.DATA_MODE != "synthetic"
             or (research_result or {}).get("data_mode") != "synthetic"):
         actions = []
         for row in rule_results or []:
+            if not isinstance(row, dict):
+                continue
             flight = row.get("flight_number")
-            if isinstance(flight, str) and 1 <= len(flight) <= 20 and flight.isascii() and flight.isalnum():
+            if (
+                not isinstance(flight, str)
+                or not 1 <= len(flight) <= 20
+                or not flight.isascii()
+                or not flight.isalnum()
+            ):
+                continue
+            for rule in row.get("results") or []:
+                if (
+                    not isinstance(rule, dict)
+                    or rule.get("evaluation_status") != "EVALUATED"
+                    or rule.get("triggered") is not True
+                    or str(rule.get("severity") or "").lower()
+                    not in {"medium", "high"}
+                ):
+                    continue
+                rule_id = str(rule.get("rule_id") or "unknown rule")
+                evidence = str(
+                    rule.get("message")
+                    or rule.get("explanation")
+                    or "The operational rule was triggered."
+                )
                 actions.append(ActionProposal(
                     action_type="recommend_flight_review",
-                    description="Request human verification of flight evidence and operational constraints.",
+                    description=(
+                        f"Request human review of {flight} after "
+                        f"{rule_id} was triggered."
+                    ),
                     target_flight=flight,
-                    payload={"reason": "Verify current evidence before any operational decision.", "risk_level": "medium"},
+                    payload={
+                        "reason": f"{rule_id}: {evidence}",
+                        "risk_level": str(rule["severity"]).lower(),
+                    },
                 ))
+                if len(actions) >= 20:
+                    break
             if len(actions) >= 20:
                 break
-        if not actions and settings.default_notification_team:
-            actions.append(ActionProposal(action_type="notify_operations_team",
-                description="Request human verification of airport operational evidence.",
-                payload={"team": settings.default_notification_team, "message": "Verify operational evidence before any decision."}))
-        return ActionProposalBatch(actions=actions, validation_results=validate_generated_actions(actions))
+        return ActionProposalBatch(
+            actions=actions,
+            validation_results=validate_generated_actions(actions, resource_result),
+        )
 
     # Generate proposals using the LLM.
     llm = get_llm()
@@ -233,7 +322,8 @@ def generate_action_proposals(
 
     # Safety validation for all generated proposals.
     result.validation_results = validate_generated_actions(
-        result.actions
+        result.actions,
+        resource_result,
     )
 
     return result

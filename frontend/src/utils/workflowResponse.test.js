@@ -6,7 +6,28 @@ import {
   normalizeWorkflowResponse,
   summarizeResourceEvidence,
   summarizeWorkflowProposals,
+  summarizeWorkflowRules,
+  scopeAffectedItems,
 } from "./workflowResponse.js";
+
+test("affected-flight scoping excludes unrelated records in single and multi-flight results", () => {
+  const items = [
+    { flight_number: "SG709", status: "DELAYED" },
+    { flight_number: "AI101", status: "DELAYED" },
+  ];
+  assert.deepEqual(
+    scopeAffectedItems(items, ["sg709"], (item) => [item.flight_number]),
+    [items[0]],
+  );
+  assert.deepEqual(
+    scopeAffectedItems(items, ["AI101", "SG709"], (item) => [item.flight_number]),
+    items,
+  );
+  assert.deepEqual(
+    scopeAffectedItems(items, [], (item) => [item.flight_number]),
+    [],
+  );
+});
 
 test("workflow status labels are readable without changing API status values", () => {
   const status = "fallback_planning_used_pending_review";
@@ -268,6 +289,75 @@ test("empty action proposals produce a zero-count summary", () => {
     approved: 0,
     rejected: 0,
     notStarted: 0,
+  });
+});
+
+test("proposal summary counts only the requested workflow and preserves lifecycle states", () => {
+  const proposals = [
+    {
+      workflow_id: "workflow-123",
+      validation_status: "validated",
+      approval_status: "pending",
+      execution_status: "not_started",
+    },
+    {
+      workflow_id: "workflow-123",
+      validation_status: "failed",
+      approval_status: "rejected",
+      execution_status: "not_started",
+    },
+    {
+      workflow_id: "workflow-other",
+      validation_status: "validated",
+      approval_status: "approved",
+      execution_status: "not_started",
+    },
+  ];
+
+  assert.deepEqual(summarizeWorkflowProposals(proposals, "workflow-123"), {
+    total: 2,
+    validated: 1,
+    pending: 1,
+    approved: 0,
+    rejected: 1,
+    notStarted: 2,
+  });
+});
+
+test("rule summary never counts unevaluated rules as passed", () => {
+  assert.deepEqual(summarizeWorkflowRules([
+    {
+      results: [
+        { evaluation_status: "EVALUATED", triggered: true },
+        { evaluation_status: "EVALUATED", triggered: false },
+        { evaluation_status: "NOT_EVALUATED", triggered: false },
+        { evaluation_status: null, triggered: false },
+      ],
+    },
+    null,
+  ]), {
+    triggered: 1,
+    evaluated: 2,
+    notTriggered: 1,
+    notEvaluated: 2,
+    total: 4,
+  });
+});
+
+test("rule summary safely handles absent and malformed rule results", () => {
+  assert.deepEqual(summarizeWorkflowRules(null), {
+    triggered: 0,
+    evaluated: 0,
+    notTriggered: 0,
+    notEvaluated: 0,
+    total: 0,
+  });
+  assert.deepEqual(summarizeWorkflowRules([{ results: "invalid" }]), {
+    triggered: 0,
+    evaluated: 0,
+    notTriggered: 0,
+    notEvaluated: 0,
+    total: 0,
   });
 });
 

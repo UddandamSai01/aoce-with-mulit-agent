@@ -43,6 +43,7 @@ from app.agents.analysis_agent import (
 )
 from app.agents.analysis_tools import model_available
 from app.agents.resource_agent import run_resource_agent
+from app.agents.resource_capacity import ResourceRequest, evaluate_resource_requests
 from app.logger import logger
 from uuid import uuid4
 import hashlib
@@ -56,6 +57,7 @@ class AirportWorkflowState(TypedDict):
     workflow_id: str
     airport: str
     disruption: str
+    planning_objective: NotRequired[str]
     affected_flights: list[str]
     flight_identity_warnings: NotRequired[list[str]]
 
@@ -69,6 +71,7 @@ class AirportWorkflowState(TypedDict):
     permission_request_id: NotRequired[str]
     requested_by: NotRequired[str]
     staff_availability_checks: NotRequired[list[dict]]
+    resource_requests: NotRequired[list[dict]]
 
     runway_code: NotRequired[str | None]
 
@@ -178,10 +181,49 @@ def planning_node(state: AirportWorkflowState) -> dict:
         workflow_id=state["workflow_id"],
         airport=state["airport"],
         disruption=state["disruption"],
+        planning_objective=state.get("planning_objective"),
         affected_flights=state["affected_flights"],
         gate_information=state.get("gate_result") or {},
         operational_information=operational_information,
     )
+    capacity_assessments = (
+        state.get("resource_result", {}).get("capacity_assessments", [])
+        if isinstance(state.get("resource_result"), dict)
+        else []
+    )
+    if capacity_assessments:
+        constraints = [
+            {
+                "category": assessment.get("category"),
+                "resource_id": assessment.get("resource_id"),
+                "status": assessment.get("status", "INSUFFICIENT_EVIDENCE"),
+                "requested_capacity": assessment.get("requested_capacity"),
+                "available_capacity": assessment.get("available_capacity"),
+                "reasons": assessment.get("reasons", []),
+            }
+            for assessment in capacity_assessments
+            if isinstance(assessment, dict)
+        ]
+        blocked = [
+            item for item in constraints if item["status"] != "FEASIBLE"
+        ]
+        result = result.model_copy(update={
+            "resource_constraints": constraints,
+            "resource_requirements": list(result.resource_requirements) + [
+                (
+                    f"Do not recommend allocating {item['category']} "
+                    f"{item['resource_id']} for this request: "
+                    f"{item['status']} ({'; '.join(item['reasons'])})."
+                )
+                for item in blocked
+            ],
+            "proposed_steps": list(result.proposed_steps) + [
+                (
+                    "Treat configured resource capacity as an advisory constraint; "
+                    "obtain fresh authorized verification before any allocation."
+                )
+            ],
+        })
     if degraded:
         status = "planning_degraded_research_pending_review"
     elif planner is generate_fallback_plan or result.status == "fallback_planning_used_pending_review":
@@ -1071,7 +1113,10 @@ def research_agent_node(state: AirportWorkflowState) -> dict:
         disruption_description=state["disruption"],
         affected_flights=state["affected_flights"],
         research_requirements=flight_requirements,
-        planning_objective="Gather evidence to support the airport disruption planning workflow.",
+        planning_objective=(
+            state.get("planning_objective")
+            or "Gather evidence to support the airport disruption planning workflow."
+        ),
         as_of=datetime.now(timezone.utc),
         data_mode=DataMode(research_settings.DATA_MODE),
     )
@@ -1404,6 +1449,56 @@ def decision_agent_node(state: AirportWorkflowState) -> dict:
                 explanation=f"Recorded {resource_type} shortage requires authorized human review.",
                 evaluated_at=evaluated_at,
             ).model_dump())
+        for assessment in resource_result.get("capacity_assessments", []):
+            if not isinstance(assessment, dict):
+                continue
+            status_value = str(
+                assessment.get("status") or "INSUFFICIENT_EVIDENCE"
+            ).upper()
+            if status_value == "FEASIBLE":
+                continue
+            category = str(assessment.get("category") or "resource")
+            resource_id = str(assessment.get("resource_id") or "unknown")
+            finding_id = "resource-capacity-" + hashlib.sha256(
+                f"{state['airport']}|{category}|{resource_id}|{status_value}".encode()
+            ).hexdigest()[:16]
+            reasons = [
+                str(reason)
+                for reason in assessment.get("reasons", [])
+                if isinstance(reason, str)
+            ]
+            is_unknown = status_value == "INSUFFICIENT_EVIDENCE"
+            findings.append(DecisionFinding(
+                finding_id=finding_id,
+                rule_id="RESOURCE-CAPACITY",
+                rule_version="1.0",
+                airport=str(state["airport"]).upper(),
+                category=category,
+                severity="high" if status_value == "INFEASIBLE" else "medium",
+                related_flights=[],
+                evidence=[DecisionEvidence(
+                    evidence_id=f"{finding_id}-evidence",
+                    provider="resource_capacity_inventory",
+                    retrieved_at=assessment.get("assessment_timestamp"),
+                    stale=assessment.get("freshness") != "fresh",
+                    facts={
+                        "resource_id": resource_id,
+                        "status": status_value,
+                        "requested_capacity": assessment.get("requested_capacity"),
+                        "available_capacity": assessment.get("available_capacity"),
+                        "reasons": reasons,
+                    },
+                    limitations=[
+                        "Assessment is advisory; it does not reserve or assign a resource."
+                    ],
+                )],
+                missing_data=reasons if is_unknown else [],
+                explanation=(
+                    f"{category} {resource_id} feasibility is {status_value.lower()}: "
+                    + ("; ".join(reasons) or "resource constraints require review.")
+                ),
+                evaluated_at=evaluated_at,
+            ).model_dump())
     finding_counts["affected_flight"] = len(findings)
     finding_counts["related_cross_flight"] = sum(
         1
@@ -1717,7 +1812,16 @@ def resource_agent_node(state: AirportWorkflowState) -> dict:
             permission_request_id=state.get("permission_request_id"),
             staff_availability_checks=state.get("staff_availability_checks"),
         )
-        return {"resource_result": result.model_dump(), "status": "resource_assessment_completed"}
+        resource_result = result.model_dump()
+        requests = [
+            ResourceRequest.model_validate(item)
+            for item in state.get("resource_requests", [])
+        ]
+        resource_result["capacity_assessments"] = evaluate_resource_requests(
+            state["airport"],
+            requests,
+        )
+        return {"resource_result": resource_result, "status": "resource_assessment_completed"}
     except Exception as exc:
         logger.exception("Resource Agent failed safely; preserving the existing workflow")
         return {
@@ -1739,6 +1843,7 @@ def resource_agent_node(state: AirportWorkflowState) -> dict:
                 "conflicts": [],
                 "shortages": [],
                 "optimization_results": [],
+                "capacity_assessments": [],
                 "advisory_recommendations": [],
                 "missing_information": ["Resource assessment failed before completion."],
                 "assumptions": [],

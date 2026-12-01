@@ -634,101 +634,6 @@
   line-height: 1.6;
 }
 
-/* Flight operations */
-
-.weather-module .table-note {
-  margin-bottom: 13px;
-  padding: 13px 15px;
-  border: 1px solid #dce8fc;
-  border-radius: 9px;
-  background: #edf4ff;
-  color: #4d6383;
-  font-size: 11px;
-  line-height: 1.7;
-}
-
-.weather-module .table-container {
-  overflow-x: auto;
-  border: 1px solid #e2e9f3;
-  border-radius: 13px;
-  background: #fff;
-  box-shadow: 0 3px 12px #1e3a5f05;
-}
-
-.weather-module .flights-table {
-  width: 100%;
-  min-width: 900px;
-  border-collapse: collapse;
-  text-align: left;
-}
-
-.weather-module .flights-table th {
-  padding: 15px 17px;
-  border-bottom: 1px solid #e5ebf4;
-  background: #f8faff;
-  color: #6c7e98;
-  font-size: 10px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.weather-module .flights-table td {
-  padding: 16px 17px;
-  border-bottom: 1px solid #edf1f7;
-  color: #425672;
-  font-size: 11px;
-  vertical-align: middle;
-}
-
-.weather-module .flights-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.weather-module .flights-table tbody tr:hover {
-  background: #f8faff;
-}
-
-.weather-module .flights-table td strong {
-  color: #243956;
-}
-
-.weather-module .airport-cell-name {
-  display: block;
-  margin-top: 5px;
-  color: #8290a8;
-  font-size: 10px;
-}
-
-.weather-module .impact-badge,.weather-module .flight-status {
-  display: inline-block;
-  padding: 7px 9px;
-  border-radius: 7px;
-  font-size: 10px;
-  font-weight: 800;
-  white-space: nowrap;
-}
-
-.weather-module .impact-badge.high,.weather-module .flight-status.delayed {
-  background: #ffeaec;
-  color: #d73b4a;
-}
-
-.weather-module .impact-badge.medium,.weather-module .flight-status.monitoring {
-  background: #fff2db;
-  color: #b97716;
-}
-
-.weather-module .impact-badge.low,.weather-module .flight-status.on-schedule {
-  background: #e1f8ee;
-  color: #188b60;
-}
-
-.weather-module .impact-badge.normal {
-  background: #edf1f7;
-  color: #63748d;
-}
-
 /* Alert details popup */
 
 .weather-module .modal-overlay {
@@ -821,44 +726,6 @@
   color: #263c5d;
   font-size: 12px;
   line-height: 1.5;
-}
-
-.weather-module .affected-flights {
-  margin-top: 20px;
-  padding: 16px;
-  border: 1px solid #e3eaf4;
-  border-radius: 11px;
-  background: #f8faff;
-}
-
-.weather-module .affected-flights h3 {
-  margin: 0 0 12px;
-  color: #253956;
-  font-size: 13px;
-}
-
-.weather-module .affected-flights>p {
-  margin-bottom: 0;
-  color: #73829b;
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.weather-module .affected-flight-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 0;
-  border-top: 1px solid #e4eaf3;
-  font-size: 11px;
-}
-
-.weather-module .affected-flight-row strong {
-  color: #263c5d;
-}
-
-.weather-module .affected-flight-row span {
-  color: #73829b;
 }
 
 .weather-module .modal-disclaimer {
@@ -1136,31 +1003,6 @@
   border-top-color: #dbeafe;
 }
 
-.weather-module .table-container {
-  background: white;
-  border: 1px solid #cfe0ff;
-  border-radius: 14px;
-  overflow-x: auto;
-}
-
-.weather-module .flights-table thead {
-  background: #e4efff;
-}
-
-.weather-module .flights-table th {
-  color: #244b80;
-}
-
-.weather-module .flights-table th,.weather-module .flights-table td {
-  border-bottom-color: #e0eaff;
-}
-
-.weather-module .table-note {
-  background: #e6f0ff;
-  border: 1px solid #cfe0ff;
-  border-radius: 12px;
-}
-
 .weather-module .details-modal {
   background: #ffffff;
   border: 1px solid #cfe0ff;
@@ -1264,18 +1106,6 @@
   background: #ffffff !important;
   border-radius: 16px;
   box-shadow: 0 5px 16px rgba(0, 25, 80, 0.1);
-}
-
-/* Flight table */
-.weather-module .table-container {
-  background: #ffffff !important;
-  border: 1px solid #b8d2ff;
-  border-radius: 16px;
-  overflow-x: auto;
-}
-
-.weather-module .flights-table thead {
-  background: #d5e6ff;
 }
 
 /* Blue buttons */

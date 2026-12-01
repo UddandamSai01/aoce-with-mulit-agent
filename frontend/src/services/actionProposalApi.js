@@ -1,8 +1,11 @@
 import api from "../api";
 
-// Retrieve all action proposals
-export const getActionProposals = async () => {
-  const response = await api.get("/actions/proposals");
+// Retrieve all proposals, or only those associated with one workflow.
+export const getActionProposals = async (workflowId) => {
+  const params = workflowId?.trim()
+    ? { workflow_id: workflowId.trim() }
+    : undefined;
+  const response = await api.get("/actions/proposals", { params });
 
   return response.data;
 };

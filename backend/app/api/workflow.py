@@ -12,6 +12,7 @@ from app.agents.workflow import build_airport_workflow
 from app.tools.gate_availability_tool import GateAvailabilityRequest
 from app.rule_engine.schemas import StaffAvailabilityInput
 from app.agents.analysis_agent import resolve_snapshot_flight_selections
+from app.agents.resource_capacity import ResourceRequest
 
 
 router = APIRouter(
@@ -97,6 +98,21 @@ def start_workflow(
     input_data["disruption"] = input_data["disruption"].strip()
     if not input_data["disruption"]:
         raise HTTPException(status_code=422, detail="disruption cannot be empty.")
+
+    planning_objective = input_data.get("planning_objective")
+    if planning_objective is not None:
+        if not isinstance(planning_objective, str):
+            raise HTTPException(status_code=422, detail="planning_objective must be a string.")
+        planning_objective = planning_objective.strip()
+        if not planning_objective:
+            raise HTTPException(status_code=422, detail="planning_objective cannot be empty.")
+        if len(planning_objective) > 500:
+            raise HTTPException(status_code=422, detail="planning_objective cannot exceed 500 characters.")
+    else:
+        planning_objective = (
+            f"Coordinate a response to the reported disruption at {airport}."
+        )
+    input_data["planning_objective"] = planning_objective
 
     if (
         not isinstance(input_data["affected_flights"], list)
@@ -289,6 +305,23 @@ def start_workflow(
                 ),
             ) from exc
 
+    resource_requests = input_data.get("resource_requests", [])
+    if not isinstance(resource_requests, list) or len(resource_requests) > 100:
+        raise HTTPException(
+            status_code=422,
+            detail="resource_requests must be a list containing at most 100 requests.",
+        )
+    try:
+        input_data["resource_requests"] = [
+            ResourceRequest.model_validate(item).model_dump(mode="json")
+            for item in resource_requests
+        ]
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=exc.errors(include_context=False, include_input=False),
+        ) from exc
+
     permission_request_id = input_data.get("permission_request_id")
     if permission_request_id is not None:
         if not isinstance(permission_request_id, str):
@@ -359,6 +392,7 @@ def start_workflow(
             "workflow_id": workflow_id,
             "airport": input_data["airport"],
             "disruption": input_data["disruption"],
+            "planning_objective": planning_objective,
             "affected_flights": input_data["affected_flights"],
             "gate_request": gate_request,
             "permission_request_id": input_data.get("permission_request_id"),
@@ -371,6 +405,7 @@ def start_workflow(
             "flight_identity_warnings": identity_warnings,
             "status": "pending",
             "runway_code": input_data.get("runway_code"),
+            "resource_requests": input_data["resource_requests"],
             "decision_snapshot": decision_snapshot,
             "snapshot_flight_matches": snapshot_flight_matches,
             "snapshot_flight_gaps": snapshot_flight_gaps,

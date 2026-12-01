@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   CheckCircle2,
@@ -418,7 +418,8 @@ function Pager({ page, pageSize, total, onPage }) {
 }
 
 export default function DecisionManagementQueue({ userRole }) {
-  const [airport, setAirport] = useState("DEL");
+  const [airport, setAirport] = useState("");
+  const [airportSelection, setAirportSelection] = useState("");
   const [filters, setFilters] = useState({
     airport: "",
     severity: "",
@@ -433,8 +434,10 @@ export default function DecisionManagementQueue({ userRole }) {
   const [page, setPage] = useState(1);
   const [historyPage, setHistoryPage] = useState(1);
   const [runPage, setRunPage] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
+  const [assessmentElapsedMs, setAssessmentElapsedMs] = useState(null);
   const [error, setError] = useState("");
   const [comments, setComments] = useState({});
   const [reviewingId, setReviewingId] = useState(null);
@@ -486,16 +489,31 @@ export default function DecisionManagementQueue({ userRole }) {
 
   async function analyze(event) {
     event.preventDefault();
+    if (runningRef.current) return;
+    const airportCode = airport.trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(airportCode)) {
+      setError("Select a supported airport or enter a valid three-letter IATA code.");
+      return;
+    }
+    runningRef.current = true;
     setRunning(true);
+    setAssessmentElapsedMs(null);
     setError("");
+    const startedAt = performance.now();
     try {
-      const response = await analyzeAirportOperations(airport);
-      setAirport(response.airport);
+      const response = await analyzeAirportOperations(airportCode);
+      setAssessmentElapsedMs(Math.round(performance.now() - startedAt));
+      const assessedAirport = String(response.airport || airportCode).trim().toUpperCase();
+      setAirport(assessedAirport);
+      setAirportSelection(["DEL", "HYD", "BOM", "MAA", "BLR"].includes(assessedAirport)
+        ? assessedAirport
+        : "OTHER");
       setPage(1);
       await load();
     } catch (requestError) {
       setError(messageFrom(requestError, "Airport operations analysis failed."));
     } finally {
+      runningRef.current = false;
       setRunning(false);
     }
   }
@@ -567,25 +585,65 @@ export default function DecisionManagementQueue({ userRole }) {
           <form onSubmit={analyze} className="flex flex-wrap items-end gap-2">
             <label className="text-xs text-slate-400">
               Airport
-              <input
-                value={airport}
-                onChange={(event) => setAirport(event.target.value.toUpperCase())}
-                maxLength={4}
-                pattern="[A-Za-z]{3,4}"
-                required
-                className="mt-1 block w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+              <select
+                value={airportSelection}
+                onChange={(event) => {
+                  const selected = event.target.value;
+                  setAirportSelection(selected);
+                  setAirport(selected === "OTHER" ? "" : selected);
+                  setSelectedRun(null);
+                  setRunError("");
+                  setError("");
+                }}
+                className="mt-1 block min-w-44 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
                 aria-label="Airport for analysis"
-              />
+              >
+                <option value="">Select an airport</option>
+                <option value="DEL">DEL — Delhi</option>
+                <option value="HYD">HYD — Hyderabad</option>
+                <option value="BOM">BOM — Mumbai</option>
+                <option value="MAA">MAA — Chennai</option>
+                <option value="BLR">BLR — Bengaluru</option>
+                <option value="OTHER">Other supported airport</option>
+              </select>
             </label>
-            <button type="submit" disabled={running} className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            {airportSelection === "OTHER" && (
+              <label className="text-xs text-slate-400">
+                IATA code
+                <input
+                  value={airport}
+                  onChange={(event) => setAirport(event.target.value.toUpperCase())}
+                  maxLength={3}
+                  pattern="[A-Za-z]{3}"
+                  required
+                  className="mt-1 block w-28 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white"
+                  aria-label="Other airport code"
+                />
+              </label>
+            )}
+            <button type="submit" disabled={running || !/^[A-Z]{3}$/.test(airport)} className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50">
               {running ? <LoaderCircle size={16} className="animate-spin" /> : <Play size={16} />}
-              {running ? "Analyzing…" : "Analyze"}
+              {running ? "Assessing…" : "Assess"}
             </button>
             <button type="button" onClick={load} disabled={loading} className="rounded-lg border border-slate-700 p-2 text-slate-300 disabled:opacity-50" aria-label="Refresh decision queue">
               <RefreshCw size={17} className={loading ? "animate-spin" : ""} />
             </button>
           </form>
         </div>
+
+        <p className="mt-3 rounded-lg border border-slate-800 bg-slate-950 p-3 text-sm text-slate-400">
+          Select an airport and click Assess to begin the operational assessment.
+        </p>
+        {running && (
+          <p role="status" className="mt-3 text-xs text-cyan-200">
+            Assessing airport operations… elapsed time is shown when the request completes.
+          </p>
+        )}
+        {!running && assessmentElapsedMs !== null && (
+          <p role="status" className="mt-3 text-xs text-slate-400">
+            Last assessment completed in {(assessmentElapsedMs / 1000).toFixed(2)} seconds.
+          </p>
+        )}
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
           <Stat label="Findings · latest analysis" value={counters?.findings_in_latest_analysis} note="Latest run only" />
@@ -598,10 +656,11 @@ export default function DecisionManagementQueue({ userRole }) {
         {latest ? (
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-500/20 bg-cyan-950/20 p-4">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-cyan-200">Latest analysis · {latest.airport}</p>
+              <p className="text-xs font-semibold uppercase tracking-wide text-cyan-200">Saved latest analysis · {latest.airport}</p>
               <p className="mt-1 text-sm text-slate-200">
                 {latest.status.replaceAll("_", " ")} · {latest.analysis_mode} · {latest.data_mode || "unknown"} data · {latest.findings_count} findings · {latest.recommendations_count} recommendations
               </p>
+              <p className="mt-1 text-xs text-slate-400">This persisted result is separate from the current airport selection; selecting an airport does not run an assessment.</p>
               {airportAnalysis && (
                 <p className="mt-2 text-xs text-slate-300">
                   Flights received {airportAnalysis.total_flight_instances_received ?? "n/a"} · assessed {airportAnalysis.flights_assessed ?? "n/a"} · predictions {airportAnalysis.successful_predictions ?? "n/a"} · unsupported {airportAnalysis.unsupported_flights ?? "n/a"} · missing features {airportAnalysis.missing_feature_flights ?? "n/a"} · failed {airportAnalysis.failed_predictions ?? "n/a"} · not eligible {airportAnalysis.not_eligible_flights ?? 0} · risk H/M/L {airportAnalysis.high_risk_flights ?? 0}/{airportAnalysis.medium_risk_flights ?? 0}/{airportAnalysis.low_risk_flights ?? 0}

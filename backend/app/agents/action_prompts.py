@@ -87,8 +87,10 @@ Never omit required fields.
 8. If evidence is incomplete or contradictory,
    do not invent missing information.
 
-9. Use the Research Agent findings and operational
-   rule results together with the Planning Agent result.
+9. Use the Research Agent findings, Analysis Agent results,
+   Resource Agent results, operational rule results, Decision
+   Agent context and recommendations together with the
+   Planning Agent result.
 
 10. Distinguish live provider information from
     synthetic information.

@@ -13,6 +13,8 @@ import {
   AlertCircle,
   LoaderCircle,
   History,
+  ClipboardCheck,
+  Database,
 } from "lucide-react";
 
 import api from "../api";
@@ -81,6 +83,20 @@ const modules = [
     icon: Activity,
     status: "Planning Agent implemented",
     path: "/agent-monitoring",
+  },
+  {
+    title: "Action Proposals",
+    description: "View and approve AI-generated action proposals",
+    icon: ClipboardCheck,
+    status: "Action proposal module",
+    path: "/action-proposals",
+  },
+  {
+    title: "Memory Management",
+    description: "Manage and monitor memory usage",
+    icon: Database,
+    status: "Memory management module",
+    path: "/memory-management",
   },
 ];
 
@@ -285,38 +301,6 @@ export default function Dashboard() {
 
       <BackendAuthStatus />
 
-      {/* SUMMARY CARDS */}
-
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard
-          title="Flight Status"
-          value="--"
-          description="Awaiting flight data"
-          icon={Plane}
-        />
-
-        <SummaryCard
-          title="Weather Alerts"
-          value="--"
-          description="Awaiting weather data"
-          icon={CloudSun}
-        />
-
-        <SummaryCard
-          title="Resource Availability"
-          value="--"
-          description="Awaiting resource data"
-          icon={DoorOpen}
-        />
-
-        <SummaryCard
-          title="AI Recommendations"
-          value="--"
-          description="Awaiting decision data"
-          icon={BrainCircuit}
-        />
-      </section>
-
       {/* OPERATIONS MODULES */}
 
       <section>
@@ -374,24 +358,6 @@ export default function Dashboard() {
             )
           )}
         </div>
-      </section>
-
-      {/* RECOMMENDED ACTION */}
-
-      <section className="rounded-xl border border-slate-800 bg-slate-900 p-5">
-        <h2 className="font-bold text-white">
-          Recommended Action
-        </h2>
-
-        <p className="mt-2 text-sm text-slate-400">
-          Recommended plans, reasons, risk levels and human
-          approval decisions will appear here when connected
-          to the backend.
-        </p>
-
-        <p className="mt-3 text-xs text-amber-400">
-          No live recommendations connected yet.
-        </p>
       </section>
     </div>
   );

@@ -35,6 +35,7 @@ class ValidationResult:
 
 def validate_action(
     action: ActionProposal,
+    capacity_assessments: list[dict] | None = None,
 ) -> ValidationResult:
 
     errors = []
@@ -130,6 +131,44 @@ def validate_action(
             errors.append(
                 "Risk level must be low, medium, or high."
             )
+
+    if action.action_type in {
+        "request_gate_reallocation",
+        "request_staff_reallocation",
+    }:
+        if not capacity_assessments:
+            errors.append(
+                "A fresh, feasible resource-capacity assessment is required for resource reallocation."
+            )
+        elif action.action_type == "request_gate_reallocation":
+            requested_gate = str(action.payload.get("requested_gate") or "").strip().upper()
+            supported = any(
+                item.get("category") == "gate"
+                and str(item.get("resource_id") or "").strip().upper() == requested_gate
+                and item.get("status") == "FEASIBLE"
+                for item in capacity_assessments
+            )
+            if not supported:
+                errors.append(
+                    "Requested gate is not supported by a fresh, feasible resource-capacity assessment."
+                )
+
+        elif action.action_type == "request_staff_reallocation":
+            quantity = action.payload.get("quantity")
+            role = str(action.payload.get("staff_role") or "").strip().casefold()
+            supported = any(
+                item.get("category") == "staff"
+                and item.get("status") == "FEASIBLE"
+                and isinstance(quantity, int)
+                and not isinstance(quantity, bool)
+                and item.get("requested_capacity") == quantity
+                and role in item.get("requested_compatibility", [])
+                for item in capacity_assessments
+            )
+            if not supported:
+                errors.append(
+                    "Requested staff role and quantity are not supported by a fresh, feasible resource-capacity assessment."
+                )
 
     # 8. Return validation result
     if errors:

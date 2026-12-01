@@ -215,3 +215,38 @@ export function summarizeWorkflowProposals(value, workflowId) {
     notStarted: count((item) => item.execution_status === "not_started"),
   };
 }
+
+export function summarizeWorkflowRules(value) {
+  const rules = records(value).flatMap((flight) => records(flight.results));
+  const evaluated = rules.filter(
+    (rule) => rule.evaluation_status === "EVALUATED",
+  );
+  const triggered = evaluated.filter((rule) => rule.triggered === true).length;
+  const notTriggered = evaluated.filter((rule) => rule.triggered === false).length;
+
+  return {
+    triggered,
+    evaluated: evaluated.length,
+    notTriggered,
+    notEvaluated: rules.length - evaluated.length,
+    total: rules.length,
+  };
+}
+
+export function scopeAffectedItems(items, affectedFlights, getFlightNumbers) {
+  const selected = new Set(
+    (Array.isArray(affectedFlights) ? affectedFlights : [])
+      .map((flight) =>
+        String(flight || "").toUpperCase().replace(/[^A-Z0-9]/g, ""),
+      )
+      .filter(Boolean),
+  );
+  if (selected.size === 0) return [];
+  return records(items).filter((item) => {
+    const values = getFlightNumbers(item);
+    if (!Array.isArray(values) || values.length === 0) return false;
+    return values.some((flight) =>
+      selected.has(String(flight || "").toUpperCase().replace(/[^A-Z0-9]/g, "")),
+    );
+  });
+}

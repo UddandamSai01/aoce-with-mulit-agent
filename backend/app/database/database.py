@@ -464,6 +464,21 @@ def initialize_action_proposals_table():
             """
         )
 
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS action_proposal_generations (
+                workflow_id TEXT PRIMARY KEY,
+                status TEXT NOT NULL CHECK (
+                    status IN ('in_progress', 'completed', 'failed')
+                ),
+                requested_by TEXT NOT NULL,
+                lease_expires_at TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """
+        )
+
         existing_columns = {
             row["name"]
             for row in connection.execute(
