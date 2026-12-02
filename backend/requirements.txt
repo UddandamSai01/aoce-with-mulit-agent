@@ -28,6 +28,7 @@ cryptography==50.0.2
 
 # Database
 SQLAlchemy==2.1.5
+psycopg[binary]==3.3.2
 
 # Airport Timezone Resolution
 timezonefinder

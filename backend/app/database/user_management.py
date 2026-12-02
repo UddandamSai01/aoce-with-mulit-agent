@@ -1,6 +1,7 @@
 import sqlite3
 
 from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate
 
 
 # ============================================================
@@ -52,7 +53,7 @@ def update_user_role(
 
     try:
         # Start a write transaction to protect role changes.
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "user_roles")
 
         # Verify the acting user is still an admin.
         admin = connection.execute(

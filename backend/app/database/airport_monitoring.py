@@ -32,7 +32,7 @@ def create_airport_monitoring_table():
             "message": "Airport monitoring table is ready."
         }
 
-    except sqlite3.Error:
+    except Exception:
         connection.rollback()
         raise
 

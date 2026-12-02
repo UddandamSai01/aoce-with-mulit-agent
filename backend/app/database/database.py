@@ -1,4 +1,5 @@
 from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate
 from app.logger import logger
 
 
@@ -273,7 +274,7 @@ def initialize_memory_tables():
     connection = get_db_connection()
 
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "memory_schema")
         connection.execute(
             """
             CREATE TABLE IF NOT EXISTS short_term_memories (

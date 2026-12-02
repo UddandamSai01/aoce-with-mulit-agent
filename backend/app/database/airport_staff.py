@@ -1,15 +1,9 @@
-import sqlite3
-from pathlib import Path
+from app.database.connection import get_db_connection
 
 
 # ============================================================
 # DATABASE CONFIGURATION
 # ============================================================
-
-BASE_DIR = Path(__file__).resolve().parents[2]
-
-DB_PATH = BASE_DIR / "data" / "airport_operations.db"
-
 
 # ============================================================
 # GET STAFF MEMBERS BY AIRPORT
@@ -29,18 +23,7 @@ def get_airport_staff(airport_code: str):
             "error": "Invalid airport code",
         }
 
-    if not DB_PATH.is_file():
-        return {
-            "success": False,
-            "error": "Database file not found",
-        }
-
-    connection = sqlite3.connect(
-        DB_PATH.as_uri() + "?mode=ro",
-        uri=True,
-    )
-
-    connection.row_factory = sqlite3.Row
+    connection = get_db_connection()
 
     try:
 

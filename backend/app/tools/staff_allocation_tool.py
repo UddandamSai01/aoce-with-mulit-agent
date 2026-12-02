@@ -1,6 +1,6 @@
 from datetime import date, timedelta
 
-from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate, get_db_connection
 
 
 def allocate_staff(
@@ -115,7 +115,7 @@ def allocate_staff(
         # This prevents concurrent requests from creating
         # overlapping assignments.
 
-        conn.execute("BEGIN IMMEDIATE")
+        begin_immediate(conn, "staff_assignments")
 
         # ========================================================
         # STEP 7 - VERIFY STAFF MEMBER EXISTS
@@ -317,6 +317,7 @@ def allocate_staff(
                 end_minute
             )
             VALUES (?, ?, ?, ?, ?, ?, ?)
+            RETURNING id
             """,
             (
                 staff_id,
@@ -333,7 +334,7 @@ def allocate_staff(
         # STEP 15 - GET NEW ASSIGNMENT ID
         # ========================================================
 
-        assignment_id = cursor.lastrowid
+        assignment_id = cursor.fetchone()["id"]
 
         # ========================================================
         # STEP 16 - COMMIT TRANSACTION

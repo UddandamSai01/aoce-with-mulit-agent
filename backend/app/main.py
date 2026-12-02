@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+import os
 
 from app.config import settings
 from app.logger import logger
@@ -20,6 +21,7 @@ from app.database.gate_database import initialize_gate_assignments_table
 from app.database.runway_database import initialize_runway_database
 from app.database.staff_database import initialize_staff_tables
 from app.agents.resource_capacity import initialize_resource_capacity_tables
+from app.database.airport_monitoring import create_airport_monitoring_table
 
 # ============================================================
 # API ROUTER IMPORTS
@@ -77,6 +79,7 @@ async def lifespan(app: FastAPI):
     initialize_gate_assignments_table()
     initialize_staff_tables()
     initialize_resource_capacity_tables()
+    create_airport_monitoring_table()
 
     logger.info("Database initialization completed successfully.")
 
@@ -109,6 +112,11 @@ app.add_middleware(
         "http://127.0.0.1:5174",
         "http://localhost:5175",
         "http://127.0.0.1:5175",
+        *[
+            origin.strip()
+            for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",")
+            if origin.strip()
+        ],
     ],
     allow_credentials=True,
     allow_methods=["*"],

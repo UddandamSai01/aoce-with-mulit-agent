@@ -202,7 +202,7 @@ def lookup_flight_by_number(flight_number: str):
     connection = get_db_connection()
     try:
         row = connection.execute(
-            "SELECT * FROM flights WHERE flight_number = ? COLLATE NOCASE "
+            "SELECT * FROM flights WHERE LOWER(flight_number) = LOWER(?) "
             "ORDER BY scheduled_departure DESC LIMIT 1",
             (flight_number,),
         ).fetchone()

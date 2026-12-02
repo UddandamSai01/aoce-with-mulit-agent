@@ -259,11 +259,12 @@ def create_flight(flight: FlightCreate) -> dict:
             f"""
             INSERT INTO flights ({", ".join(columns)})
             VALUES ({placeholders})
+            RETURNING id
             """,
             values,
         )
 
-        flight_id = cursor.lastrowid
+        flight_id = cursor.fetchone()["id"]
 
         # Calculate and save initial flight risk
         save_flight_risk(
@@ -807,6 +808,7 @@ def create_flight_dependency(
                 minimum_turnaround_minutes
             )
             VALUES (?, ?, ?, ?)
+            RETURNING id
             """,
             (
                 flight_id,
@@ -816,7 +818,7 @@ def create_flight_dependency(
             ),
         )
 
-        dependency_id = cursor.lastrowid
+        dependency_id = cursor.fetchone()["id"]
 
         connection.commit()
 

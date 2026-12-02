@@ -9,7 +9,7 @@ from urllib.parse import urlparse
 
 from pydantic import ValidationError
 
-from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate, get_db_connection
 from app.research_agent.schemas import (
     FlightFieldSource,
     FlightOperationalData,
@@ -324,7 +324,7 @@ def save_cirium_snapshot(
     cached_at = datetime.now(timezone.utc).isoformat()
     connection = get_db_connection()
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "cirium_snapshots")
         connection.execute(
             """
             INSERT INTO cirium_airport_snapshots (

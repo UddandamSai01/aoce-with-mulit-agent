@@ -7,7 +7,7 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate, get_db_connection
 
 
 ResourceCategory = Literal[
@@ -214,7 +214,7 @@ def upsert_resource_inventory(
     recorded_at = datetime.now(timezone.utc).isoformat()
     connection = get_db_connection()
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "resource_inventory")
         connection.execute(
             """
             INSERT INTO resource_inventory (

@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.database.audit import log_audit_event
-from app.database.connection import get_db_connection
+from app.database.connection import begin_immediate, get_db_connection
 
 
 MEMORY_TYPES = {"incident", "decision", "action", "outcome", "lesson"}
@@ -321,7 +321,7 @@ def save_automatic_memory(
     normalized_airport = airport.strip().upper()
     connection = get_db_connection()
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "operational_memories")
         workflow = connection.execute(
             """
             SELECT workflow_id, input_data, research_result, analysis_result
@@ -598,7 +598,7 @@ def verify_memory(
 
     connection = get_db_connection()
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "operational_memories")
         row = connection.execute(
             "SELECT * FROM operational_memories WHERE memory_id = ?",
             (memory_id,),
@@ -883,7 +883,7 @@ def capture_human_decision(
 def update_action_memory_review(action_id: str, approval_status: str) -> None:
     connection = get_db_connection()
     try:
-        connection.execute("BEGIN IMMEDIATE")
+        begin_immediate(connection, "action_memory_reviews")
         row = connection.execute(
             "SELECT memory_id, evidence FROM operational_memories WHERE action_id = ? AND memory_type = 'action'",
             (action_id,),
